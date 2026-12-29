@@ -30,10 +30,13 @@ For source tests:
 | USB / Wi-Fi | ADB device discovery, local adapter scan for TCP 5555, mDNS wireless debugging, manual pairing and connection |
 | Multiple devices | Multi-selection, independent processes, eight concurrent sessions max |
 | Video profiles | Balanced, Low latency, High quality, Device farm, 4K (hardware dependent) |
+| Video troubleshooting | H.264 CPU decode, software renderer recovery, video settings, screenshot and session logs |
 | Audio | Native scrcpy audio, audio-only mode, optional disable |
 | Physical keyboard/mouse | UHID, control-only mode and USB OTG |
 | Capture | MP4 recording and PNG screenshots |
 | ADB tools | Shell, logcat, diagnostics, APK installation |
+| Installed Apps | Search by package, launch, available activities, APK + split APK ZIP backup, third-party uninstall for current Android user |
+| PC → Android display | Windows Miracast connection/Extend shortcuts; Sunshine/Moonlight launch and setup controls |
 | PC → Android Internet | Gnirehtet Rust 2.5.1, one relay, explicit USB device selection |
 | VPN / KeyMapper | Open Android VPN settings; enter an installed application's package name to launch it |
 
@@ -48,6 +51,32 @@ Select multiple authorized devices using Ctrl or Shift. LAN discovery is user-in
 5. If nothing is found, make sure devices share a local network and that Android Wireless Debugging or the authorized legacy ADB TCP mode is enabled. Access-point isolation, firewalls, and disabled mDNS can prevent discovery.
 
 The TCP scan is restricted to RFC1918 addresses on the selected connected local adapter (one /24 or smaller), uses at most 32 concurrent short TCP connections, skips local PC addresses and is cancellable. It does not send ADB commands or try passwords. No external networks are scanned. mDNS discovery supports private IPv4 and unscoped ULA IPv6 endpoints; IPv6 link-local addresses with interface zones are not currently supported.
+
+## Black screen troubleshooting
+
+Select an online device, then open **Mirror → Black screen / video troubleshooting**.
+
+1. Retry H.264 with CPU decoding. This disables hardware decoding and keeps the normal renderer.
+2. If necessary, retry with the software renderer as well. Both compatibility profiles target 1280 px / 30 fps and override manually selected codecs and encoders. Existing mirror sessions are restarted; recordings are not forcibly stopped.
+3. Capture a standard Android screenshot and compare it with the physical display. If Android itself returns black in a specific app, its capture policy or video surface may be responsible. No protected-content restrictions are modified.
+4. List the device displays/encoders and open the latest scrcpy session log. Set a different display ID, Android encoder, hardware decoder or Windows renderer for the next normal mirror session if appropriate. Balanced and Low latency retain their original performance design.
+
+## Installed Apps
+
+Select exactly one online device, open **Installed Apps**, then **Load / refresh**. The tab reads the current Android user and lists package names. Filter packages or enable the system-app list.
+
+- **Open app:** query Android TV and standard launcher activities.
+- **Activities:** lists launcher and activity-resolver entries reported by Android; not every manifest activity is guaranteed to be visible or externally launchable.
+- **Backup APK / splits:** use Package Manager paths and ADB pulls to save all available base and split APKs in a ZIP with a SHA-256 manifest. The backup does not include app data, settings or accounts. Existing ZIPs are not overwritten.
+- **Uninstall:** requires explicit confirmation, is restricted to third-party apps, and affects the loaded Android user only. App data for that user may be removed.
+
+## PC → Android: wireless second display
+
+Open **PC → TV** (also reachable from Mirror). This is separate from scrcpy's Android-to-PC direction.
+
+- Miracast: enable a compatible receiver on the Android device, use the Windows wireless display picker (Win+K), then choose **Extend** in the Windows projection picker (Win+P). Availability depends on both devices' Miracast support.
+- Sunshine/Moonlight: install Sunshine on Windows and Moonlight on the TV; launch the TV client and pair it with the host. Configure Sunshine to capture the real or separately installed virtual second Windows display for an extended desktop. The AIO opens the Sunshine local control panel and launches an installed Moonlight Android app.
+- The AIO does not install a virtual display driver, implement its own Miracast receiver, or create a Windows monitor through ADB. If Miracast is unavailable, an independent virtual display driver or separate monitor is required for true extension; normal Sunshine streaming can mirror an existing screen.
 
 ## Profiles and limitations
 
@@ -66,6 +95,10 @@ The TCP scan is restricted to RFC1918 addresses on the selected connected local 
     aio_core.py      Argument profiles, validated endpoints and serials, device parsing
     aio_discovery.py  Local adapter detection, bounded TCP 5555 probe, mDNS parsing
     aio_discovery_ui.py  Interactive LAN discovery window
+    aio_video_ui.py  Video compatibility and troubleshooting
+    aio_apps.py      Package parsing, activity validation, split APK backup
+    aio_apps_ui.py   Installed Apps tab
+    aio_pc_display.py  Miracast and Sunshine/Moonlight controls
     setup_tools.py   Version-pinned upstream runtime installer
     tests/           Unit tests for command construction and validation
     .github/workflows/windows-aio.yml

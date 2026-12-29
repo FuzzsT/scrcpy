@@ -15,6 +15,9 @@ from tkinter import ttk, messagebox, filedialog, simpledialog
 from aio_core import (PROFILES, MAX_SESSIONS, parse_devices, endpoint, serial,
                       package, mirror_args, safe_filename)
 from aio_discovery_ui import DiscoveryDialog
+from aio_video_ui import VideoDialog
+from aio_apps_ui import AppsPanel
+from aio_pc_display import PcDisplayPanel
 
 ROOT = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 DATA = Path(os.getenv("LOCALAPPDATA", str(ROOT))) / "ScrcpyAIO"
@@ -46,15 +49,24 @@ class App:
         self.pool = ThreadPoolExecutor(max_workers=4)
         self.completed = queue.Queue()
         self.sessions = {}
+        self.restart_pending = {}
+        self.last_session_logs = {}
         self.relay = None
         self.network_busy = False
         self.discovery = None
+        self.video_dialog = None
         self.refreshing = False
         self.devices = {}
         self.profile = tk.StringVar(value="Balanced")
         self.audio = tk.BooleanVar(value=True)
         self.uhid = tk.BooleanVar(value=False)
         self.codec = tk.StringVar(value="h264")
+        self.video_settings = {
+            "hwdec": tk.StringVar(value="auto"),
+            "renderer": tk.StringVar(value="auto"),
+            "display_id": tk.StringVar(value=""),
+            "video_encoder": tk.StringVar(value=""),
+        }
         self.status = tk.StringVar(value="Starting...")
         self.refresh_auto = tk.BooleanVar(value=True)
         root.title("Scrcpy AIO | Android Control Center")
@@ -100,9 +112,15 @@ class App:
         mirror = ttk.Frame(notebook, padding=12)
         network = ttk.Frame(notebook, padding=12)
         utils = ttk.Frame(notebook, padding=12)
+        apps = ttk.Frame(notebook, padding=10)
+        pc_display = ttk.Frame(notebook, padding=10)
         notebook.add(mirror, text="Mirror")
         notebook.add(network, text="Network")
-        notebook.add(utils, text="ADB / Apps")
+        notebook.add(utils, text="ADB")
+        notebook.add(apps, text="Installed Apps")
+        notebook.add(pc_display, text="PC → TV")
+        self.apps_panel = AppsPanel(self, apps)
+        self.pc_display_panel = PcDisplayPanel(self, pc_display)
 
         ttk.Label(mirror, text="Performance profile").pack(anchor="w")
         ttk.Combobox(mirror, state="readonly", textvariable=self.profile,
@@ -120,6 +138,10 @@ class App:
             ("USB OTG (no video)", self.otg),
             ("Stop selected sessions", self.stop_sessions),
         ])
+        ttk.Button(mirror, text="Black screen / video troubleshooting",
+                   command=self.open_video_dialog).pack(fill="x", pady=(5, 0))
+        ttk.Button(mirror, text="PC second screen / Wi-Fi",
+                   command=lambda: notebook.select(pc_display)).pack(fill="x", pady=(3, 0))
         ttk.Label(mirror, text=f"Up to {MAX_SESSIONS} managed sessions. Select multiple rows.",
                   wraplength=330).pack(anchor="w", pady=8)
         self.buttons(network, [
@@ -172,7 +194,8 @@ class App:
             return False
         return True
 
-    def run(self, exe, args, *, timeout=30, input_text=None, binary=False):
+    def run(self, exe, args, *, timeout=30, input_text=None, binary=False,
+            include_stderr=False):
         result = sp.run([str(exe), *args], cwd=str(exe.parent), env=self.env,
                         capture_output=True, timeout=timeout, creationflags=NO_WINDOW,
                         text=not binary, input=input_text,
@@ -182,6 +205,8 @@ class App:
             if not binary and not error:
                 error = result.stdout
             raise RuntimeError(f"{exe.name} exited {result.returncode}: {(error or '').strip()[-600:]}")
+        if include_stderr and not binary:
+            return result.stdout + "\n" + result.stderr
         return result.stdout
 
     def submit(self, title, action, callback=None, final=None):
@@ -211,6 +236,22 @@ class App:
                 self.log(f"{d}: {mode} exited ({code}); log: {logfile}")
                 del self.sessions[d]
                 self.update_row(d)
+                pending = self.restart_pending.pop(d, None)
+                if pending:
+                    device = self.devices.get(d)
+                    if device and device.state == "device":
+                        self.session(d, "mirror", pending)
+                    else:
+                        self.log(f"{d}: recovery cancelled (device offline)")
+                elif code != 0:
+                    try:
+                        with logfile.open("rb") as stream:
+                            stream.seek(max(0, logfile.stat().st_size - 2500))
+                            tail = stream.read().decode("utf-8", "replace").strip()
+                        if tail:
+                            self.log(tail)
+                    except OSError:
+                        pass
         if self.relay and self.relay.poll() is not None:
             self.log(f"Gnirehtet relay exited ({self.relay.returncode})")
             self.relay = None
@@ -274,8 +315,17 @@ class App:
             self.log(f"{device}: {exc}")
             return
         self.sessions[device] = (proc, mode, logfile)
+        self.last_session_logs[device] = logfile
         self.update_row(device)
-        self.log(f"{device}: {mode} launched")
+        self.log(f"{device}: {mode} launched; log: {logfile}")
+        if mode in ("mirror", "record"):
+            self.log(sp.list2cmdline(args))
+
+    def make_mirror_args(self, device, profile=None, record=None):
+        opts = {name: var.get() for name, var in self.video_settings.items()}
+        return mirror_args(device, profile or self.profile.get(),
+                           audio=self.audio.get(), uhid=self.uhid.get(),
+                           codec=self.codec.get(), record=record, **opts)
 
     def start_sessions(self, mode):
         if not self.ready():
@@ -287,9 +337,51 @@ class App:
                 args = ["-s", d, "--no-video", "--no-audio", "--keyboard=uhid", "--mouse=uhid"]
             else:
                 record = unique_file("recordings", d, ".mp4") if mode == "record" else None
-                args = mirror_args(d, self.profile.get(), audio=self.audio.get(),
-                                   uhid=self.uhid.get(), codec=self.codec.get(), record=record)
+                try:
+                    args = self.make_mirror_args(d, record=record)
+                except ValueError as exc:
+                    self.log(f"{d}: {exc}")
+                    continue
             self.session(d, mode, args)
+
+    def open_video_dialog(self):
+        if self.video_dialog:
+            self.video_dialog.win.lift()
+            return
+        self.video_dialog = VideoDialog(self)
+
+    def recover_video(self, profile):
+        if not self.ready():
+            return
+        devices = self.selected()
+        if not devices:
+            return
+        self.profile.set(profile)
+        self.codec.set("h264")
+        for d in devices:
+            if d in self.restart_pending:
+                self.log(f"{d}: recovery is already pending")
+                continue
+            try:
+                args = self.make_mirror_args(d, profile)
+            except ValueError as exc:
+                self.log(f"{d}: {exc}")
+                continue
+            if d not in self.sessions:
+                self.session(d, "mirror", args)
+                continue
+            proc, mode, _ = self.sessions[d]
+            if mode != "mirror":
+                self.log(f"{d}: close the existing {mode} session before video recovery")
+                continue
+            self.restart_pending[d] = args
+            try:
+                if proc.poll() is None:
+                    proc.terminate()
+                self.log(f"{d}: restarting mirror with {profile}")
+            except OSError as exc:
+                self.restart_pending.pop(d, None)
+                self.log(f"{d}: recovery failed: {exc}")
 
     def otg(self):
         if not self.ready():
@@ -308,6 +400,7 @@ class App:
 
     def stop_sessions(self):
         for d in self.tree.selection():
+            self.restart_pending.pop(d, None)
             if d not in self.sessions:
                 continue
             proc, mode, _ = self.sessions[d]
@@ -413,18 +506,54 @@ class App:
             for d in rows:
                 self.submit(f"{d} install", lambda d=d: self.run(self.adb, ["-s", d, "install", "-r", path], timeout=180))
 
+    def capture_screenshot(self, d):
+        data = self.run(self.adb, ["-s", d, "exec-out", "screencap", "-p"], binary=True)
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise RuntimeError("Invalid PNG response")
+        path = unique_file("screenshots", d, ".png")
+        path.write_bytes(data)
+        return path
+
     def screenshot(self):
         if not self.ready():
             return
-        def capture(d):
-            data = self.run(self.adb, ["-s", d, "exec-out", "screencap", "-p"], binary=True)
-            if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-                raise RuntimeError("Invalid PNG response")
-            path = unique_file("screenshots", d, ".png")
-            path.write_bytes(data)
-            return path
         for d in self.selected():
-            self.submit(f"{d} screenshot", lambda d=d: capture(d))
+            self.submit(f"{d} screenshot", lambda d=d: self.capture_screenshot(d))
+
+    def video_screenshot(self):
+        if not self.ready():
+            return
+        devices = self.selected()
+        def result(path):
+            self.log(f"Android screenshot (default display): {path}")
+            self.log("Compare with the Android display. Black in a single app may indicate protected content or a capture restriction.")
+            if len(devices) == 1:
+                try:
+                    os.startfile(str(path))
+                except OSError as exc:
+                    self.log(f"Cannot open screenshot: {exc}")
+        for d in devices:
+            self.submit(f"{d} video screenshot", lambda d=d: self.capture_screenshot(d), result)
+
+    def video_diagnostics(self):
+        if not self.ready():
+            return
+        for d in self.selected():
+            for flag in ("--list-displays", "--list-encoders"):
+                self.submit(f"{d} {flag}", lambda d=d, flag=flag:
+                            self.run(self.scrcpy, ["-s", d, flag], timeout=30, include_stderr=True))
+
+    def open_session_log(self):
+        devices = self.tree.selection()
+        for d in devices:
+            path = self.last_session_logs.get(d)
+            if path and path.is_file():
+                try:
+                    os.startfile(str(path))
+                except OSError as exc:
+                    self.log(f"Cannot open session log: {exc}")
+                return
+        self.log("Select a device with a launched session; logs are in the output folder.")
 
     def diagnostics(self):
         if not self.ready():

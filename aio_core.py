@@ -6,6 +6,8 @@ import re
 from pathlib import Path
 from dataclasses import dataclass
 
+COMPAT_PROFILE = "Compatibility (H.264 / CPU decode)"
+SOFTWARE_PROFILE = "Compatibility (CPU renderer)"
 PROFILES = {
     "Balanced": ["--max-size=1080", "--max-fps=60", "--video-bit-rate=8M"],
     "Low latency": ["--max-size=1280", "--max-fps=60", "--video-bit-rate=8M",
@@ -13,7 +15,11 @@ PROFILES = {
     "High quality": ["--max-size=1920", "--max-fps=60", "--video-bit-rate=16M"],
     "Device farm": ["--max-size=480", "--max-fps=15", "--video-bit-rate=500K", "--no-audio"],
     "4K (device dependent)": ["--max-size=3840", "--max-fps=60", "--video-bit-rate=40M"],
+    COMPAT_PROFILE: ["--max-size=1280", "--max-fps=30", "--video-bit-rate=4M", "--video-buffer=0"],
+    SOFTWARE_PROFILE: ["--max-size=1280", "--max-fps=30", "--video-bit-rate=4M", "--video-buffer=0"],
 }
+DECODERS = ("auto", "disabled", "d3d11va")
+RENDERERS = ("auto", "direct3d11", "opengl", "software")
 MAX_SESSIONS = 8
 VALID_SERIAL = re.compile(r"^[A-Za-z0-9._:\[\]%-]+$")
 VALID_PACKAGE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$")
@@ -74,12 +80,41 @@ def package(value: str) -> str:
     return value
 
 
+def video_options(hwdec: str = "auto", renderer: str = "auto",
+                  display_id: str = "", video_encoder: str = "") -> list[str]:
+    if hwdec not in DECODERS:
+        raise ValueError("Unsupported hardware decoder")
+    if renderer not in RENDERERS:
+        raise ValueError("Unsupported renderer")
+    args = ["--hwdec=" + hwdec]
+    if renderer != "auto":
+        args.append("--render-driver=" + renderer)
+    if display_id:
+        if not re.fullmatch(r"[0-9]{1,10}", display_id) or int(display_id) > 2147483647:
+            raise ValueError("Display ID must be a non-negative integer")
+        args.append("--display-id=" + str(int(display_id)))
+    if video_encoder:
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,180}", video_encoder):
+            raise ValueError("Invalid encoder name")
+        args.append("--video-encoder=" + video_encoder)
+    return args
+
+
 def mirror_args(device: str, profile: str, *, audio: bool = True,
                 uhid: bool = False, codec: str = "h264",
-                record: Path | None = None) -> list[str]:
+                record: Path | None = None, hwdec: str = "auto",
+                renderer: str = "auto", display_id: str = "",
+                video_encoder: str = "") -> list[str]:
     if codec not in {"h264", "h265", "av1"}:
         raise ValueError("Unsupported codec")
+    if profile in (COMPAT_PROFILE, SOFTWARE_PROFILE):
+        # Do not keep a forced device encoder or GPU backend in recovery mode.
+        codec = "h264"
+        hwdec = "disabled"
+        renderer = "software" if profile == SOFTWARE_PROFILE else "auto"
+        video_encoder = ""
     args = ["-s", serial(device), *PROFILES[profile], "--video-codec=" + codec,
+            *video_options(hwdec, renderer, display_id, video_encoder),
             "--window-title=Scrcpy AIO - " + device]
     if not audio and "--no-audio" not in args:
         args.append("--no-audio")
@@ -93,3 +128,4 @@ def mirror_args(device: str, profile: str, *, audio: bool = True,
 def safe_filename(value: str) -> str:
     # Prefix makes Windows reserved names (CON etc.) harmless.
     return "device-" + re.sub(r"[^a-zA-Z0-9_-]", "_", value)[:80]
+
