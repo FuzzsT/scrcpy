@@ -4,6 +4,8 @@ import os
 import webbrowser
 from tkinter import ttk
 from aio_apps import android_user, activity_query, parse_activities, activity_start
+from aio_ui import section, two_columns
+from aio_stream_ui import MODES
 
 MOONLIGHT_PACKAGE = 'com.limelight'
 
@@ -26,23 +28,25 @@ def windows_shortcut(key):
 class PcDisplayPanel:
     def __init__(self, app, frame):
         self.app = app
-        ttk.Label(frame, text='PC → Android / second screen', font=('Segoe UI', 13, 'bold')).pack(anchor='w')
-        ttk.Button(frame, text='Stream screen / Chrome / VLC playlist',
-                   command=app.open_stream_dialog).pack(fill='x', pady=(5, 0))
-        miracast = ttk.LabelFrame(frame, text='Windows wireless display (Miracast)', padding=7)
-        miracast.pack(fill='x', pady=(8, 4))
-        ttk.Label(miracast, text='Enable a compatible Miracast receiver on your TV or phone. Connect in Windows, then choose Extend.', wraplength=355).pack(anchor='w')
-        ttk.Button(miracast, text='Find wireless displays (Win + K)', command=lambda: self.shortcut('K')).pack(fill='x', pady=2)
-        ttk.Button(miracast, text='Choose Extend (Win + P)', command=lambda: self.shortcut('P')).pack(fill='x', pady=2)
-        ttk.Button(miracast, text='Windows display settings', command=lambda: self.open_settings()).pack(fill='x', pady=2)
-        stream = ttk.LabelFrame(frame, text='LAN / Wi-Fi streaming', padding=7)
-        stream.pack(fill='x', pady=(4, 4))
-        ttk.Label(stream, text='Sunshine on PC + Moonlight on Android. Pair in Moonlight, then select Desktop. For a separate desktop, Sunshine needs a real or virtual second Windows display.', wraplength=355).pack(anchor='w')
-        ttk.Button(stream, text='Open Sunshine control panel', command=lambda: webbrowser.open('https://localhost:47990')).pack(fill='x', pady=2)
-        ttk.Button(stream, text='Launch Moonlight on selected Android', command=self.open_moonlight).pack(fill='x', pady=2)
-        ttk.Button(stream, text='Get Moonlight / setup instructions', command=lambda: webbrowser.open('https://moonlight-stream.org/')).pack(fill='x', pady=2)
-        ttk.Button(stream, text='Get Sunshine (PC host)', command=lambda: webbrowser.open('https://github.com/LizardByte/Sunshine')).pack(fill='x', pady=2)
-        ttk.Label(frame, text='Scrcpy does not create a Windows virtual monitor. No display driver or receiver is installed automatically.', wraplength=355).pack(anchor='w', pady=5)
+        ttk.Label(frame, text="Send your PC to Android TV", style="Section.TLabel").pack(anchor="w", pady=(0, 9))
+        left, right = two_columns(frame)
+        live = section(left, "Stream media", "VLC on Android receives video over your local network.")
+        live.pack(fill="x", pady=(0, 10))
+        for label, mode in zip(("Stream entire desktop", "Stream Chrome / app window", "Play video or VLC playlist"), MODES):
+            app.action_button(live, label, lambda m=mode: app.open_stream_dialog(m), primary=True)
+        app.action_button(live, "Open stream controls / stop", app.open_stream_dialog)
+        miracast = section(right, "Wireless second screen", "Use a Miracast-compatible TV receiver, then select Extend in Windows.")
+        miracast.pack(fill="x", pady=(0, 10))
+        app.action_button(miracast, "Find wireless displays (Win + K)", lambda: self.shortcut("K"), primary=True)
+        app.action_button(miracast, "Choose Extend (Win + P)", lambda: self.shortcut("P"))
+        app.action_button(miracast, "Windows display settings", self.open_settings)
+        stream = section(right, "Sunshine / Moonlight", "Pair Moonlight with Sunshine. An extended desktop requires a separate real or virtual monitor.")
+        stream.pack(fill="x")
+        app.action_button(stream, "Open Sunshine control panel", lambda: webbrowser.open("https://localhost:47990"))
+        app.action_button(stream, "Launch Moonlight on Android", self.open_moonlight, requires=True)
+        app.action_button(stream, "Get Moonlight / setup", lambda: webbrowser.open("https://moonlight-stream.org/"))
+        app.action_button(stream, "Get Sunshine", lambda: webbrowser.open("https://github.com/LizardByte/Sunshine"))
+        ttk.Label(left, text="For protected video, use the app's supported Cast or renderer option. AIO does not install a virtual display driver.", style="Hint.TLabel", wraplength=265).pack(anchor="w", pady=5)
 
     def shortcut(self, key):
         try:

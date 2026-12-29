@@ -19,6 +19,7 @@ from aio_video_ui import VideoDialog
 from aio_apps_ui import AppsPanel
 from aio_pc_display import PcDisplayPanel
 from aio_stream_ui import StreamDialog
+from aio_ui import configure_theme, ScrollPage, section, two_columns, display_state, preferred_selection, PANEL, INK
 
 ROOT = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 DATA = Path(os.getenv("LOCALAPPDATA", str(ROOT))) / "ScrcpyAIO"
@@ -72,8 +73,9 @@ class App:
         self.status = tk.StringVar(value="Starting...")
         self.refresh_auto = tk.BooleanVar(value=True)
         root.title("Scrcpy AIO | Android Control Center")
-        root.geometry("1160x740")
-        root.minsize(910, 640)
+        root.geometry("1200x780")
+        root.minsize(1000, 650)
+        configure_theme(root)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.build()
         self.tick()
@@ -81,108 +83,251 @@ class App:
         self.auto_refresh()
 
     def build(self):
+        self.selection_status = tk.StringVar(value="No device selected")
+        self.device_details = tk.StringVar(value="Connect via USB or find a device on your network.")
+        self.last_message = tk.StringVar(value="Waiting for devices...")
+        self.device_buttons = []
+        self.stop_buttons = []
+        self.logs_visible = False
         outer = ttk.Frame(self.root, padding=14)
         outer.pack(fill="both", expand=True)
-        ttk.Label(outer, text="Scrcpy AIO", font=("Segoe UI", 22, "bold")).pack(anchor="w")
-        ttk.Label(outer, text="Android devices | screen, audio, input and networking").pack(anchor="w", pady=(0, 12))
-        main = ttk.Panedwindow(outer, orient="horizontal")
-        main.pack(fill="both", expand=True)
-        left = ttk.Frame(main, padding=(0, 0, 10, 0))
-        right = ttk.Frame(main)
-        main.add(left, weight=3)
-        main.add(right, weight=2)
-        toolbar = ttk.Frame(left)
-        toolbar.pack(fill="x", pady=(0, 6))
-        ttk.Button(toolbar, text="Refresh", command=self.refresh).pack(side="left")
-        ttk.Checkbutton(toolbar, text="Auto refresh", variable=self.refresh_auto).pack(side="left", padx=8)
-        ttk.Button(toolbar, text="Pair Wi-Fi", command=self.pair).pack(side="right")
-        ttk.Button(toolbar, text="Connect", command=self.connect).pack(side="right", padx=4)
-        self.tree = ttk.Treeview(left, columns=("state", "model", "transport", "session"),
-                                 show="tree headings", selectmode="extended", height=12)
-        self.tree.heading("#0", text="Serial")
-        self.tree.column("#0", width=170)
-        for column, width in [("state", 95), ("model", 125), ("transport", 95), ("session", 100)]:
-            self.tree.heading(column, text=column.title())
-            self.tree.column(column, width=width, minwidth=65)
-        scroll = ttk.Scrollbar(left, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right", fill="y")
-        self.tree.pack(fill="both", expand=True)
+        header = ttk.Frame(outer)
+        header.pack(fill="x", pady=(0, 12))
+        brand = ttk.Frame(header)
+        brand.pack(side="left")
+        ttk.Label(brand, text="Scrcpy AIO", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(brand, text="Android control center", style="Hint.TLabel").pack(anchor="w")
+        ttk.Label(header, textvariable=self.status, style="Status.TLabel").pack(side="right", anchor="n", pady=9)
 
-        notebook = ttk.Notebook(right)
+        main = ttk.Frame(outer)
+        main.pack(fill="both", expand=True)
+        sidebar = ttk.Frame(main, style="Card.TFrame", padding=12, width=310)
+        sidebar.pack(side="left", fill="y", padx=(0, 14))
+        sidebar.pack_propagate(False)
+        side_header = ttk.Frame(sidebar, style="Card.TFrame")
+        side_header.pack(fill="x", pady=(0, 7))
+        ttk.Label(side_header, text="Devices", style="CardTitle.TLabel").pack(side="left")
+        ttk.Button(side_header, text="Refresh", command=self.refresh).pack(side="right")
+        self.device_count = ttk.Label(sidebar, text="0 connected", style="CardHint.TLabel")
+        self.device_count.pack(anchor="w", pady=(0, 6))
+        table = ttk.Frame(sidebar)
+        table.pack(fill="both", expand=True)
+        self.tree = ttk.Treeview(table, columns=("state", "model", "transport", "session"),
+                                 displaycolumns=("state",), show="tree headings", selectmode="extended", height=7)
+        self.tree.heading("#0", text="Device / address")
+        self.tree.column("#0", width=172, minwidth=115)
+        self.tree.heading("state", text="Status")
+        self.tree.column("state", width=85, minwidth=70, stretch=False)
+        self.tree.tag_configure("ready", foreground="#116140")
+        self.tree.tag_configure("unavailable", foreground="#947019")
+        y = ttk.Scrollbar(table, orient="vertical", command=self.tree.yview)
+        x = ttk.Scrollbar(table, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=y.set, xscrollcommand=x.set)
+        y.pack(side="right", fill="y")
+        x.pack(side="bottom", fill="x")
+        self.tree.pack(fill="both", expand=True)
+        self.tree.bind("<<TreeviewSelect>>", self.on_device_change)
+        self.tree.bind("<Double-1>", self.device_double_click)
+        ttk.Label(sidebar, textvariable=self.selection_status, style="CardTitle.TLabel",
+                  wraplength=270).pack(anchor="w", pady=(10, 3))
+        ttk.Label(sidebar, textvariable=self.device_details, style="CardHint.TLabel",
+                  wraplength=270).pack(anchor="w", pady=(0, 9))
+        ttk.Button(sidebar, text="Find devices on Wi-Fi / LAN", style="Primary.TButton",
+                   command=self.discover_network).pack(fill="x", pady=(0, 5))
+        connect_row = ttk.Frame(sidebar)
+        connect_row.pack(fill="x")
+        ttk.Button(connect_row, text="Connect IP", command=self.connect).pack(side="left", fill="x", expand=True, padx=(0, 3))
+        ttk.Button(connect_row, text="Pair Wi-Fi", command=self.pair).pack(side="left", fill="x", expand=True, padx=(3, 0))
+        ttk.Checkbutton(sidebar, text="Auto refresh", variable=self.refresh_auto).pack(anchor="w", pady=(7, 0))
+
+        workspace = ttk.Frame(main)
+        workspace.pack(side="left", fill="both", expand=True)
+        self.notebook = notebook = ttk.Notebook(workspace)
         notebook.pack(fill="both", expand=True)
-        mirror = ttk.Frame(notebook, padding=12)
-        network = ttk.Frame(notebook, padding=12)
-        utils = ttk.Frame(notebook, padding=12)
-        apps = ttk.Frame(notebook, padding=10)
-        pc_display = ttk.Frame(notebook, padding=10)
-        notebook.add(mirror, text="Mirror")
-        notebook.add(network, text="Network")
-        notebook.add(utils, text="ADB")
-        notebook.add(apps, text="Installed Apps")
-        notebook.add(pc_display, text="PC → TV")
+        self.pages = {}
+        def page(key, title, scroll=True):
+            container = ScrollPage(notebook) if scroll else ttk.Frame(notebook, padding=12)
+            notebook.add(container, text=title)
+            self.pages[key] = container
+            return container.content if scroll else container
+
+        home = page("home", "Home")
+        mirror = page("mirror", "Mirror")
+        pc_display = page("tv", "PC → TV")
+        apps = page("apps", "Installed apps", False)
+        network = page("network", "Network")
+        utils = page("tools", "Tools")
         self.apps_panel = AppsPanel(self, apps)
         self.pc_display_panel = PcDisplayPanel(self, pc_display)
+        notebook.bind("<<NotebookTabChanged>>", self.on_page_change)
 
-        ttk.Label(mirror, text="Performance profile").pack(anchor="w")
-        ttk.Combobox(mirror, state="readonly", textvariable=self.profile,
-                     values=list(PROFILES)).pack(fill="x", pady=(3, 10))
-        ttk.Label(mirror, text="Video codec").pack(anchor="w")
-        ttk.Combobox(mirror, state="readonly", values=("h264", "h265", "av1"),
+        ttk.Label(home, text="What would you like to do?", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(home, textvariable=self.selection_status, style="Status.TLabel").pack(anchor="w", pady=(3, 12))
+        cards = ttk.Frame(home)
+        cards.pack(fill="x")
+        cards.columnconfigure(0, weight=1, uniform="home")
+        cards.columnconfigure(1, weight=1, uniform="home")
+        def card(row, col, title, hint, actions):
+            box = ttk.Frame(cards, style="Card.TFrame", padding=14)
+            box.grid(row=row, column=col, sticky="nsew", padx=(0, 6) if col == 0 else (6, 0), pady=(0, 12))
+            ttk.Label(box, text=title, style="CardTitle.TLabel").pack(anchor="w")
+            ttk.Label(box, text=hint, style="CardHint.TLabel", wraplength=270).pack(anchor="w", pady=(4, 9))
+            for label, command, requires, primary in actions:
+                self.action_button(box, label, command, requires=requires, primary=primary)
+        card(0, 0, "Android → PC", "View the Android screen and control it with keyboard and mouse.", [
+            ("Start mirroring", lambda: self.start_sessions("mirror"), True, True),
+            ("Quality & controls", lambda: self.show_page("mirror"), False, False)])
+        card(0, 1, "PC → TV", "Send the desktop, a Chrome window or a VLC video playlist.", [
+            ("Stream to TV", self.open_stream_dialog, False, True),
+            ("Second screen / Miracast", lambda: self.show_page("tv"), False, False)])
+        card(1, 0, "Manage Android apps", "Open apps, inspect activities, back up APKs or uninstall.", [
+            ("Installed apps", lambda: self.show_page("apps"), False, True),
+            ("Install an APK", self.install_apk, True, False)])
+        card(1, 1, "Black screen?", "Test Android capture and switch to a compatibility profile.", [
+            ("Video troubleshooting", self.open_video_dialog, False, True),
+            ("Capture Android screenshot", self.video_screenshot, True, False)])
+        self.stop_buttons.append(self.action_button(home, "Stop selected mirror / control sessions", self.stop_sessions))
+
+        ttk.Label(mirror, text="Mirror Android to PC", style="Section.TLabel").pack(anchor="w", pady=(0, 9))
+        a, b = two_columns(mirror)
+        quality = section(a, "Video & audio")
+        quality.pack(fill="x", pady=(0, 9))
+        ttk.Label(quality, text="Performance profile").pack(anchor="w")
+        ttk.Combobox(quality, state="readonly", textvariable=self.profile,
+                     values=list(PROFILES)).pack(fill="x", pady=(3, 8))
+        ttk.Label(quality, text="Video codec").pack(anchor="w")
+        ttk.Combobox(quality, state="readonly", values=("h264", "h265", "av1"),
                      textvariable=self.codec).pack(fill="x", pady=(3, 8))
-        ttk.Checkbutton(mirror, text="Forward audio (if supported)", variable=self.audio).pack(anchor="w")
-        ttk.Checkbutton(mirror, text="UHID physical keyboard + mouse", variable=self.uhid).pack(anchor="w", pady=(0, 8))
-        self.buttons(mirror, [
-            ("Start mirror", lambda: self.start_sessions("mirror")),
-            ("Record MP4", lambda: self.start_sessions("record")),
-            ("Audio only", lambda: self.start_sessions("audio")),
-            ("Control only", lambda: self.start_sessions("control")),
-            ("USB OTG (no video)", self.otg),
-            ("Stop selected sessions", self.stop_sessions),
-        ])
-        ttk.Button(mirror, text="Black screen / video troubleshooting",
-                   command=self.open_video_dialog).pack(fill="x", pady=(5, 0))
-        ttk.Button(mirror, text="PC second screen / Wi-Fi",
-                   command=lambda: notebook.select(pc_display)).pack(fill="x", pady=(3, 0))
-        ttk.Label(mirror, text=f"Up to {MAX_SESSIONS} managed sessions. Select multiple rows.",
-                  wraplength=330).pack(anchor="w", pady=8)
-        self.buttons(network, [
-            ("Discover LAN devices / TCP 5555", self.discover_network),
-            ("Connect to paired device", self.connect),
-            ("Pair wireless debugging", self.pair),
-            ("Disconnect selected TCP devices", self.disconnect),
-            ("Internet PC → Android (start)", self.tether_start),
-            ("Stop reverse tethering", self.tether_stop),
-            ("Stop relay", self.relay_stop),
-            ("Open Android VPN settings", lambda: self.adb_action("VPN settings", ["shell", "am", "start", "-a", "android.settings.VPN_SETTINGS"])),
-        ])
-        ttk.Label(network, text="Gnirehtet: IPv4 only. Android VPN approval is required; another VPN may conflict.",
-                  wraplength=330).pack(anchor="w", pady=8)
-        self.buttons(utils, [
-            ("ADB shell", lambda: self.console(["shell"])),
-            ("Logcat console", lambda: self.console(["logcat"])),
-            ("Install APK...", self.install_apk),
-            ("Save screenshot", self.screenshot),
-            ("Device diagnostics", self.diagnostics),
-            ("Launch installed Android app...", self.launch_app),
-            ("Open output folder", self.open_output),
-        ])
-        ttk.Label(utils, text="Launch your installed KeyMapper or SOCKS5 client by package name. Configure it on Android.",
-                  wraplength=330).pack(anchor="w", pady=8)
-        ttk.Label(outer, textvariable=self.status).pack(anchor="w", pady=(10, 2))
-        area = ttk.Frame(outer)
-        area.pack(fill="x")
-        self.log_box = tk.Text(area, height=7, state="disabled", wrap="word", font=("Consolas", 9))
-        sc = ttk.Scrollbar(area, command=self.log_box.yview)
+        ttk.Checkbutton(quality, text="Forward audio (if supported)", variable=self.audio).pack(anchor="w")
+        ttk.Checkbutton(quality, text="UHID keyboard + mouse", variable=self.uhid).pack(anchor="w")
+        advanced = section(a, "Video help")
+        advanced.pack(fill="x")
+        self.action_button(advanced, "Black screen / advanced video", self.open_video_dialog)
+        self.action_button(advanced, "Capture Android screenshot", self.video_screenshot, requires=True)
+        sessions = section(b, "Start a session", f"Select one or more ready devices (up to {MAX_SESSIONS} sessions).")
+        sessions.pack(fill="x", pady=(0, 9))
+        self.action_button(sessions, "Start mirroring", lambda: self.start_sessions("mirror"), requires=True, primary=True)
+        self.action_button(sessions, "Record MP4", lambda: self.start_sessions("record"), requires=True)
+        self.action_button(sessions, "Audio only", lambda: self.start_sessions("audio"), requires=True)
+        self.action_button(sessions, "Control only", lambda: self.start_sessions("control"), requires=True)
+        self.action_button(sessions, "USB OTG (no video)", self.otg)
+        self.stop_buttons.append(self.action_button(sessions, "Stop selected sessions", self.stop_sessions))
+        ttk.Label(sessions, text="Close a recording window normally to finalize MP4.", style="Hint.TLabel", wraplength=260).pack(anchor="w", pady=(5, 0))
+
+        ttk.Label(network, text="Connections & internet", style="Section.TLabel").pack(anchor="w", pady=(0, 9))
+        a, b = two_columns(network)
+        connection = section(a, "Wireless debugging", "Discover authorized devices on your own local network.")
+        connection.pack(fill="x")
+        self.action_button(connection, "Discover LAN devices / TCP 5555", self.discover_network, primary=True)
+        self.action_button(connection, "Connect to paired device", self.connect)
+        self.action_button(connection, "Pair wireless debugging", self.pair)
+        self.action_button(connection, "Disconnect selected TCP devices", self.disconnect, requires=True)
+        tether = section(b, "PC internet → Android", "USB reverse tethering via Gnirehtet. IPv4 only; VPN approval is required.")
+        tether.pack(fill="x")
+        self.action_button(tether, "Start reverse tethering", self.tether_start, requires=True, primary=True)
+        self.action_button(tether, "Stop reverse tethering", self.tether_stop, requires=True)
+        self.action_button(tether, "Stop relay", self.relay_stop)
+        self.action_button(tether, "Open Android VPN settings", lambda: self.adb_action("VPN settings", ["shell", "am", "start", "-a", "android.settings.VPN_SETTINGS"]), requires=True)
+
+        ttk.Label(utils, text="Device tools & diagnostics", style="Section.TLabel").pack(anchor="w", pady=(0, 9))
+        a, b = two_columns(utils)
+        capture = section(a, "Files & applications")
+        capture.pack(fill="x")
+        self.action_button(capture, "Install APK...", self.install_apk, requires=True)
+        self.action_button(capture, "Save screenshot", self.screenshot, requires=True)
+        self.action_button(capture, "Launch app by package...", self.launch_app, requires=True)
+        self.action_button(capture, "Open output folder", self.open_output)
+        debug = section(b, "Developer tools")
+        debug.pack(fill="x")
+        self.action_button(debug, "ADB shell", lambda: self.console(["shell"]), requires=True)
+        self.action_button(debug, "Logcat console", lambda: self.console(["logcat"]), requires=True)
+        self.action_button(debug, "Device diagnostics", self.diagnostics, requires=True)
+        self.action_button(debug, "Latest session log", self.open_session_log)
+
+        footer = ttk.Frame(outer)
+        footer.pack(fill="x", side="bottom", pady=(9, 0))
+        self.log_toggle = ttk.Button(footer, text="Show activity log", command=self.toggle_logs)
+        self.log_toggle.pack(side="right")
+        ttk.Button(footer, text="Open files", command=self.open_output).pack(side="right", padx=5)
+        self.message_label = ttk.Label(footer, textvariable=self.last_message, style="Hint.TLabel", wraplength=640)
+        self.message_label.pack(side="left", fill="x", expand=True)
+        self.log_area = ttk.Frame(outer)
+        self.log_box = tk.Text(self.log_area, height=6, state="disabled", wrap="word",
+                               font=("Consolas", 9), background=PANEL, foreground=INK,
+                               relief="flat", padx=8, pady=5)
+        sc = ttk.Scrollbar(self.log_area, command=self.log_box.yview)
         self.log_box.configure(yscrollcommand=sc.set)
         sc.pack(side="right", fill="y")
         self.log_box.pack(fill="x", expand=True)
+        self.root.bind("<F5>", lambda _e: self.refresh())
+        self.root.bind("<Control-l>", lambda _e: self.toggle_logs())
+        self.update_selection()
 
-    def buttons(self, frame, actions):
-        for title, action in actions:
-            ttk.Button(frame, text=title, command=action).pack(fill="x", pady=2)
+    def action_button(self, parent, text, command, *, requires=False, primary=False):
+        button = ttk.Button(parent, text=text, command=command,
+                            style="Primary.TButton" if primary else "TButton")
+        button.pack(fill="x", pady=2)
+        if requires:
+            self.device_buttons.append(button)
+        return button
+
+    def show_page(self, name):
+        self.notebook.select(self.pages[name])
+    def on_device_change(self, _event=None):
+        self.update_selection()
+        self.on_page_change()
+
+    def on_page_change(self, _event=None):
+        if self.notebook.select() == str(self.pages["apps"]):
+            rows = self.tree.selection()
+            if (len(rows) == 1 and rows[0] in self.devices
+                    and self.devices[rows[0]].state == "device"
+                    and not self.apps_panel.matching_device()):
+                self.apps_panel.refresh()
+
+    def toggle_logs(self, show=None):
+        self.logs_visible = not self.logs_visible if show is None else bool(show)
+        if self.logs_visible:
+            self.log_area.pack(fill="x", side="bottom", pady=(6, 0))
+        else:
+            self.log_area.pack_forget()
+        self.log_toggle.configure(text="Hide activity log" if self.logs_visible else "Show activity log")
+
+    def device_double_click(self, event):
+        row = self.tree.identify_row(event.y)
+        if row and row in self.devices and self.devices[row].state == "device":
+            self.tree.selection_set(row)
+            self.start_sessions("mirror")
+
+    def update_selection(self):
+        rows = [self.devices[d] for d in self.tree.selection() if d in self.devices]
+        online = [d for d in rows if d.state == "device"]
+        self.device_count.configure(text=f"{sum(d.state == 'device' for d in self.devices.values())} ready · {len(self.devices)} detected")
+        if not rows:
+            self.selection_status.set("No device selected")
+            self.device_details.set("Connect via USB or find a device on your network.")
+        elif len(rows) == 1:
+            d = rows[0]
+            self.selection_status.set(d.model or d.serial)
+            mode = self.sessions[d.serial][1] if d.serial in self.sessions else "No active session"
+            detail = f"{d.serial} · {d.transport}\n{display_state(d.state)} · {mode}"
+            if d.state == "unauthorized":
+                detail += "\nApprove debugging on Android."
+            self.device_details.set(detail)
+        else:
+            self.selection_status.set(f"{len(online)} ready / {len(rows)} selected")
+            self.device_details.set("Ctrl / Shift to change the selection.")
+        if self.notebook.select() == str(self.pages["apps"]):
+            self.apps_panel.update_actions()
+        for button in self.device_buttons:
+            button.configure(state="normal" if online else "disabled")
+        can_stop = any(d.serial in self.sessions for d in rows) or "auto-usb" in self.sessions
+        for button in self.stop_buttons:
+            button.configure(state="normal" if can_stop else "disabled")
 
     def log(self, message):
+        brief = " ".join(str(message).split())
+        self.last_message.set(brief[:180] + ("…" if len(brief) > 180 else ""))
         self.log_box.configure(state="normal")
         self.log_box.insert("end", time.strftime("%H:%M:%S ") + str(message) + "\n")
         if int(self.log_box.index("end-1c").split(".")[0]) > 1200:
@@ -192,7 +337,7 @@ class App:
 
     def ready(self):
         if not (self.adb.is_file() and self.scrcpy.is_file()):
-            self.log("Missing runtime. Run py -3.12 setup_tools.py in source checkout.")
+            self.log("Missing runtime. Extract the full Windows package, including tools and _internal.")
             return False
         return True
 
@@ -229,6 +374,7 @@ class App:
                     self.log(f"{title}: {str(value).strip() or 'OK'}")
             except Exception as exc:
                 self.log(f"{title}: {exc}")
+                self.toggle_logs(True)
             finally:
                 if final:
                     final()
@@ -238,6 +384,7 @@ class App:
                 self.log(f"{d}: {mode} exited ({code}); log: {logfile}")
                 del self.sessions[d]
                 self.update_row(d)
+                self.update_selection()
                 pending = self.restart_pending.pop(d, None)
                 if pending:
                     device = self.devices.get(d)
@@ -257,7 +404,8 @@ class App:
         if self.relay and self.relay.poll() is not None:
             self.log(f"Gnirehtet relay exited ({self.relay.returncode})")
             self.relay = None
-        self.status.set(f"Online: {sum(d.state == 'device' for d in self.devices.values())} | Sessions: {len(self.sessions)} | Relay: {'running' if self.relay else 'off'}")
+        streaming = self.stream_dialog is not None and self.stream_dialog.session is not None
+        self.status.set(f"Online: {sum(d.state == 'device' for d in self.devices.values())}   |   Sessions: {len(self.sessions)}   |   Relay: {'on' if self.relay else 'off'}   |   TV stream: {'on' if streaming else 'off'}")
         self.root.after(200, self.tick)
 
     def refresh(self):
@@ -273,8 +421,10 @@ class App:
         self.root.after(4000, self.auto_refresh)
 
     def show_devices(self, rows):
-        selected = set(self.tree.selection())
+        selected = self.tree.selection()
+        was_online = {d.serial for d in self.devices.values() if d.state == "device"}
         self.devices = {d.serial: d for d in rows}
+        newly_online = {d.serial for d in rows if d.state == "device"} - was_online
         for item in self.tree.get_children():
             if item not in self.devices:
                 self.tree.delete(item)
@@ -282,13 +432,17 @@ class App:
             if not self.tree.exists(d.serial):
                 self.tree.insert("", "end", iid=d.serial, text=d.serial)
             self.update_row(d.serial)
-        self.tree.selection_set([s for s in selected if self.tree.exists(s)])
+        next_selection = preferred_selection(selected, self.devices, newly_online)
+        if tuple(next_selection) != self.tree.selection():
+            self.tree.selection_set(next_selection)
+        self.update_selection()
 
     def update_row(self, d):
         if d in self.devices and self.tree.exists(d):
             device = self.devices[d]
             session = self.sessions[d][1] if d in self.sessions else ""
-            self.tree.item(d, values=(device.state, device.model, device.transport, session))
+            self.tree.item(d, values=(display_state(device.state), device.model, device.transport, session),
+                           tags=("ready" if device.state == "device" else "unavailable",))
 
     def selected(self):
         rows = [s for s in self.tree.selection() if s in self.devices and self.devices[s].state == "device"]
@@ -319,6 +473,7 @@ class App:
         self.sessions[device] = (proc, mode, logfile)
         self.last_session_logs[device] = logfile
         self.update_row(device)
+        self.update_selection()
         self.log(f"{device}: {mode} launched; log: {logfile}")
         if mode in ("mirror", "record"):
             self.log(sp.list2cmdline(args))
@@ -352,11 +507,13 @@ class App:
             return
         self.video_dialog = VideoDialog(self)
 
-    def open_stream_dialog(self):
+    def open_stream_dialog(self, mode=None):
         if self.stream_dialog is None:
             self.stream_dialog = StreamDialog(self, ROOT, DATA, unique_file)
         else:
             self.stream_dialog.show()
+        if mode is not None:
+            self.stream_dialog.select_mode(mode)
 
     def recover_video(self, profile):
         if not self.ready():
@@ -655,7 +812,10 @@ class App:
 
     def open_output(self):
         DATA.mkdir(parents=True, exist_ok=True)
-        os.startfile(str(DATA))
+        try:
+            os.startfile(str(DATA))
+        except (OSError, AttributeError) as exc:
+            self.log(f"Open output folder: {exc}")
 
     def close(self):
         if self.network_busy:

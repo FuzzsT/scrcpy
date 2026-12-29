@@ -26,6 +26,7 @@ class AppsPanel:
         self.reload = ttk.Button(bar, text='Load / refresh', command=self.refresh)
         self.reload.pack(side='left')
         ttk.Checkbutton(bar, text='Show system apps', variable=self.filtered, command=self.render).pack(side='left', padx=4)
+        ttk.Label(frame, text='Search by package name', style='Hint.TLabel').pack(anchor='w', pady=(6, 0))
         entry = ttk.Entry(frame, textvariable=self.search)
         entry.pack(fill='x', pady=(5, 5))
         self.search.trace_add('write', lambda *_: self.render())
@@ -52,7 +53,25 @@ class AppsPanel:
             button = ttk.Button(acts, text=name, command=action, state='disabled')
             button.grid(row=i//2, column=i%2, sticky='ew', padx=2, pady=2)
             self.buttons[name] = button
+        self.menu = tk.Menu(frame, tearoff=False)
+        for label, action in [('Open app', self.open_app), ('Activities', self.activities),
+                              ('Backup APK / splits', self.backup), ('Uninstall', self.uninstall)]:
+            self.menu.add_command(label=label, command=action)
+        self.tree.bind('<Button-3>', self.context_menu)
         self.app.tree.bind('<<TreeviewSelect>>', lambda _e: self.update_actions(), add='+')
+
+    def context_menu(self, event):
+        row = self.tree.identify_row(event.y)
+        if not row:
+            return
+        self.tree.selection_set(row)
+        self.update_actions()
+        for index, name in enumerate(self.buttons):
+            self.menu.entryconfigure(index, state=str(self.buttons[name].cget('state')))
+        try:
+            self.menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            self.menu.grab_release()
 
     def set_busy(self, busy):
         self.busy = busy

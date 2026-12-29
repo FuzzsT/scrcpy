@@ -1,6 +1,7 @@
 """Video compatibility controls for diagnosing black streams."""
 import tkinter as tk
 from tkinter import ttk, messagebox
+from aio_ui import ScrollPage
 from aio_core import COMPAT_PROFILE, SOFTWARE_PROFILE, DECODERS, RENDERERS, video_options
 
 
@@ -9,14 +10,17 @@ class VideoDialog:
         self.app = app
         self.win = tk.Toplevel(app.root)
         self.win.title('Video compatibility / black screen')
-        self.win.geometry('700x610')
-        self.win.minsize(620, 560)
+        self.win.geometry('720x690')
+        self.win.minsize(620, 470)
         self.win.transient(app.root)
         self.win.protocol('WM_DELETE_WINDOW', self.close)
-        frame = ttk.Frame(self.win, padding=14)
-        frame.pack(fill='both', expand=True)
+        page = ScrollPage(self.win)
+        page.pack(fill='both', expand=True)
+        frame = page.content
         ttk.Label(frame, text='Video troubleshooting', font=('Segoe UI', 16, 'bold')).pack(anchor='w')
-        ttk.Label(frame, text='Select the affected Android device in the main window.', wraplength=600).pack(anchor='w', pady=(3, 10))
+        ttk.Label(frame, textvariable=app.selection_status, style='Status.TLabel').pack(anchor='w', pady=(3, 4))
+        ttk.Label(frame, text='First check whether Android itself captures the image. Keep the affected app open on Android.', wraplength=600).pack(anchor='w', pady=(0, 5))
+        ttk.Button(frame, text='Capture Android screenshot (PNG)', command=app.video_screenshot, style='Primary.TButton').pack(fill='x', pady=(0, 8))
         recovery = ttk.LabelFrame(frame, text='Compatibility recovery', padding=8)
         recovery.pack(fill='x')
         ttk.Button(recovery, text='1. Retry H.264 with CPU decoding', command=lambda: app.recover_video(COMPAT_PROFILE)).pack(fill='x', pady=2)
@@ -41,7 +45,6 @@ class VideoDialog:
         ttk.Button(settings, text='Apply settings', command=self.apply).grid(row=4, column=1, sticky='e', pady=(5, 0))
         diagnostics = ttk.LabelFrame(frame, text='Diagnostics', padding=8)
         diagnostics.pack(fill='x', pady=(9, 0))
-        ttk.Button(diagnostics, text='Capture Android screenshot (PNG)', command=app.video_screenshot).pack(fill='x', pady=2)
         ttk.Button(diagnostics, text='List Android displays and encoders', command=app.video_diagnostics).pack(fill='x', pady=2)
         ttk.Button(diagnostics, text='Open latest session log', command=app.open_session_log).pack(fill='x', pady=2)
         ttk.Label(frame, text='If the Android screenshot is also black only in one app, Android capture restrictions or protected video may be responsible. These settings cannot remove such restrictions.', wraplength=620).pack(anchor='w', pady=(8, 3))

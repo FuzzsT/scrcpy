@@ -9,6 +9,7 @@ from aio_discovery import local_scopes
 from aio_stream import (PROFILES, executable, install_ffmpeg, windows, audio_devices,
                         StreamSession)
 from aio_apps import android_user
+from aio_ui import ScrollPage
 
 MODES = ('Desktop','Window / Chrome / VLC','VLC playlist')
 NO_AUDIO = 'No audio (video only)'
@@ -33,12 +34,13 @@ class StreamDialog:
         self.status = tk.StringVar(value='Choose a source and your LAN adapter.')
         self.win = tk.Toplevel(app.root)
         self.win.title('PC → Android TV | Live streaming')
-        self.win.geometry('770x620')
-        self.win.minsize(630,550)
+        self.win.geometry('820x680')
+        self.win.minsize(700,500)
         self.win.transient(app.root)
         self.win.protocol('WM_DELETE_WINDOW',self.hide)
-        outer = ttk.Frame(self.win,padding=13)
-        outer.pack(fill='both',expand=True)
+        page = ScrollPage(self.win)
+        page.pack(fill='both',expand=True)
+        outer = page.content
         ttk.Label(outer,text='Live stream to TV',font=('Segoe UI',18,'bold')).pack(anchor='w')
         ttk.Label(outer,text='VLC on Android TV receives a local HTTP MPEG-TS stream. Select your Android TV in the main window.',wraplength=725).pack(anchor='w',pady=(3,8))
         source = ttk.LabelFrame(outer,text='Source',padding=9)
@@ -48,12 +50,14 @@ class StreamDialog:
         self.mode_box=ttk.Combobox(source,state='readonly',values=MODES,textvariable=self.mode)
         self.mode_box.grid(row=0,column=1,columnspan=2,sticky='ew',pady=3)
         self.mode_box.bind('<<ComboboxSelected>>',lambda _e:self.update_controls())
-        ttk.Label(source,text='Window').grid(row=1,column=0,sticky='w',pady=3)
+        self.window_label=ttk.Label(source,text='Window')
+        self.window_label.grid(row=1,column=0,sticky='w',pady=3)
         self.window_box=ttk.Combobox(source,state='readonly')
         self.window_box.grid(row=1,column=1,sticky='ew',pady=3)
         self.window_reload=ttk.Button(source,text='Refresh windows',command=self.load_windows)
         self.window_reload.grid(row=1,column=2,padx=(5,0))
-        ttk.Label(source,text='Video / playlist').grid(row=2,column=0,sticky='w',pady=3)
+        self.file_label=ttk.Label(source,text='Video / playlist')
+        self.file_label.grid(row=2,column=0,sticky='w',pady=3)
         self.file_entry=ttk.Entry(source,textvariable=self.playlist,state='readonly')
         self.file_entry.grid(row=2,column=1,sticky='ew',pady=3)
         self.file_button=ttk.Button(source,text='Browse...',command=self.choose_playlist)
@@ -61,7 +65,8 @@ class StreamDialog:
         ttk.Label(source,text='Quality target').grid(row=3,column=0,sticky='w',pady=3)
         self.profile_box=ttk.Combobox(source,state='readonly',values=list(PROFILES),textvariable=self.profile)
         self.profile_box.grid(row=3,column=1,columnspan=2,sticky='ew',pady=3)
-        ttk.Label(source,text='Capture audio').grid(row=4,column=0,sticky='w',pady=3)
+        self.audio_label=ttk.Label(source,text='Capture audio')
+        self.audio_label.grid(row=4,column=0,sticky='w',pady=3)
         self.audio_box=ttk.Combobox(source,state='readonly',values=[NO_AUDIO],textvariable=self.audio)
         self.audio_box.grid(row=4,column=1,sticky='ew',pady=3)
         self.audio_reload=ttk.Button(source,text='Detect audio',command=self.load_audio)
@@ -90,7 +95,7 @@ class StreamDialog:
         self.net_reload.pack(side='left',padx=(5,0))
         actions=ttk.Frame(target)
         actions.pack(fill='x',pady=5)
-        self.start_button=ttk.Button(actions,text='Start & open on selected TV',command=self.start)
+        self.start_button=ttk.Button(actions,text='Start & open on selected TV',command=self.start,style='Primary.TButton')
         self.start_button.pack(side='left')
         self.stop_button=ttk.Button(actions,text='Stop',command=self.stop,state='disabled')
         self.stop_button.pack(side='left',padx=5)
@@ -118,10 +123,23 @@ class StreamDialog:
         self.win.deiconify()
         self.win.lift()
 
+    def select_mode(self, mode):
+        if mode in MODES and not self.busy and self.session is None:
+            self.mode.set(mode)
+            self.update_controls()
+            if mode == MODES[1]:
+                self.load_windows()
+
     def update_controls(self):
         active=self.session is not None
         free=not self.busy and not active
         mode=self.mode.get()
+        for widgets, visible in (
+                ((self.window_label,self.window_box,self.window_reload), mode==MODES[1]),
+                ((self.file_label,self.file_entry,self.file_button), mode==MODES[2]),
+                ((self.audio_label,self.audio_box,self.audio_reload), mode!=MODES[2])):
+            for widget in widgets:
+                widget.grid() if visible else widget.grid_remove()
         for widget in (self.mode_box,self.profile_box,self.adapter):
             widget.configure(state='readonly' if free else 'disabled')
         for widget in (self.ffmpeg_button,self.install_button,self.vlc_button,self.net_reload):

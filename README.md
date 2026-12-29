@@ -7,7 +7,10 @@ Windows desktop GUI for authorized Android phones, tablets and Android TV device
 1. Open [GitHub Actions](https://github.com/FuzzsT/scrcpy/actions) and select a successful **Windows AIO** run.
 2. Download the **Scrcpy-AIO-Windows-x64** artifact, extract the full archive (including its tools and _internal folders), and run Scrcpy-AIO.exe.
 3. Enable USB debugging on devices you own/administer and approve the Android authorization prompt. For Wi-Fi, enable Wireless debugging and open **Network → Discover LAN devices / TCP 5555**, or enter the pairing and connection addresses manually.
-4. Select one or more online devices and choose an operation.
+4. The only newly ready device is selected automatically; otherwise select one or more ready devices in the left sidebar (Ctrl/Shift).
+5. Use **Home** for the most common actions. **Mirror**, **PC → TV**, **Installed apps**, **Network**, and **Tools** provide the detailed controls. Click **Show activity log** (Ctrl+L) to expand messages, or F5 to refresh devices.
+
+The device sidebar stays visible on all pages. The status bar reports sessions, relay and TV streaming independently. Controls requiring a ready Android device are disabled until one is selected. Double-click a ready device to start mirroring. The Installed apps page loads the selected device, and supports a right-click action menu.
 
 ### Run from source
 
@@ -55,7 +58,7 @@ The TCP scan is restricted to RFC1918 addresses on the selected connected local 
 
 ## Black screen troubleshooting
 
-Select an online device, then open **Mirror → Black screen / video troubleshooting**.
+Select an online device, then choose **Home → Video troubleshooting** or **Mirror → Black screen / advanced video**.
 
 1. Retry H.264 with CPU decoding. This disables hardware decoding and keeps the normal renderer.
 2. If necessary, retry with the software renderer as well. Both compatibility profiles target 1280 px / 30 fps and override manually selected codecs and encoders. Existing mirror sessions are restarted; recordings are not forcibly stopped.
@@ -64,7 +67,7 @@ Select an online device, then open **Mirror → Black screen / video troubleshoo
 
 ## Installed Apps
 
-Select exactly one online device, open **Installed Apps**, then **Load / refresh**. The tab reads the current Android user and lists package names. Filter packages or enable the system-app list.
+Select exactly one online device, open **Installed apps** to load it, or use **Load / refresh**. The tab reads the current Android user and lists package names. Filter packages or enable the system-app list.
 
 - **Open app:** query Android TV and standard launcher activities.
 - **Activities:** lists launcher and activity-resolver entries reported by Android; not every manifest activity is guaranteed to be visible or externally launchable.
@@ -81,7 +84,7 @@ Open **PC → TV** (also reachable from Mirror). This is separate from scrcpy's 
 
 ## Live streaming: PC screen, Chrome window or VLC playlist → Android TV
 
-Open **PC → TV → Stream screen / Chrome / VLC playlist**. Install [VLC for Android](https://www.videolan.org/vlc/download-android.html) on the TV first, then select the online TV in the main AIO device list.
+Open **PC → TV** and choose **Stream entire desktop**, **Stream Chrome / app window**, or **Play video or VLC playlist** (or open Stream controls). Install [VLC for Android](https://www.videolan.org/vlc/download-android.html) on the TV first, then select the online TV in the main AIO device list.
 
 1. Choose **Desktop** to capture the Windows desktop, **Window / Chrome / VLC** for an existing visible window, or **VLC playlist** for a local video or playlist (M3U/M3U8/XSPF/PLS). In playlist mode, select the file and AIO starts a separate VLC instance; use its normal playlist controls to advance tracks. VLC audio is transcoded together with video.
 2. Screen/window capture requires a Windows FFmpeg build with gdigrab and libx264. Select an existing ffmpeg.exe or use the optional **Download FFmpeg** button (pinned upstream x64 archive, approximately 93 MB, SHA-256 verified before extraction, including the upstream license files). VLC playlist mode instead requires installed VLC for Windows. No FFmpeg or VLC executables are redistributed in the portable AIO artifact.
