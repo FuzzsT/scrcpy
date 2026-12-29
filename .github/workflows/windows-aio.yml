@@ -19,7 +19,7 @@ jobs:
           python-version: "3.12"
       - name: Validate source and unit tests
         run: |
-          python -m compileall -q aio.py aio_core.py aio_discovery.py aio_discovery_ui.py aio_video_ui.py aio_apps.py aio_apps_ui.py aio_pc_display.py setup_tools.py
+          python -m compileall -q aio.py aio_core.py aio_discovery.py aio_discovery_ui.py aio_video_ui.py aio_apps.py aio_apps_ui.py aio_pc_display.py aio_stream.py aio_stream_ui.py setup_tools.py
           python -m unittest discover -s tests -v
       - name: Freeze desktop app
         run: |

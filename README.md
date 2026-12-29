@@ -37,6 +37,7 @@ For source tests:
 | ADB tools | Shell, logcat, diagnostics, APK installation |
 | Installed Apps | Search by package, launch, available activities, APK + split APK ZIP backup, third-party uninstall for current Android user |
 | PC → Android display | Windows Miracast connection/Extend shortcuts; Sunshine/Moonlight launch and setup controls |
+| PC → Android live stream | FFmpeg desktop/window capture, VLC video/playlist source, local HTTP MPEG-TS, Android VLC receiver |
 | PC → Android Internet | Gnirehtet Rust 2.5.1, one relay, explicit USB device selection |
 | VPN / KeyMapper | Open Android VPN settings; enter an installed application's package name to launch it |
 
@@ -78,6 +79,22 @@ Open **PC → TV** (also reachable from Mirror). This is separate from scrcpy's 
 - Sunshine/Moonlight: install Sunshine on Windows and Moonlight on the TV; launch the TV client and pair it with the host. Configure Sunshine to capture the real or separately installed virtual second Windows display for an extended desktop. The AIO opens the Sunshine local control panel and launches an installed Moonlight Android app.
 - The AIO does not install a virtual display driver, implement its own Miracast receiver, or create a Windows monitor through ADB. If Miracast is unavailable, an independent virtual display driver or separate monitor is required for true extension; normal Sunshine streaming can mirror an existing screen.
 
+## Live streaming: PC screen, Chrome window or VLC playlist → Android TV
+
+Open **PC → TV → Stream screen / Chrome / VLC playlist**. Install [VLC for Android](https://www.videolan.org/vlc/download-android.html) on the TV first, then select the online TV in the main AIO device list.
+
+1. Choose **Desktop** to capture the Windows desktop, **Window / Chrome / VLC** for an existing visible window, or **VLC playlist** for a local video or playlist (M3U/M3U8/XSPF/PLS). In playlist mode, select the file and AIO starts a separate VLC instance; use its normal playlist controls to advance tracks. VLC audio is transcoded together with video.
+2. Screen/window capture requires a Windows FFmpeg build with gdigrab and libx264. Select an existing ffmpeg.exe or use the optional **Download FFmpeg** button (pinned upstream x64 archive, approximately 93 MB, SHA-256 verified before extraction, including the upstream license files). VLC playlist mode instead requires installed VLC for Windows. No FFmpeg or VLC executables are redistributed in the portable AIO artifact.
+3. Choose quality and your local LAN adapter. For screen/window sound, select an available DirectShow Stereo Mix or a loopback input explicitly; otherwise capture is video-only. Avoid selecting a microphone unintentionally.
+4. Click **Start & open on selected TV**. The app attempts to launch the installed Android VLC app using ADB. If the intent cannot be resolved, copy the URL and open it manually with VLC's network-stream option on the TV.
+5. Windows may prompt to allow the app through its firewall. Allow only the intended private network. Keep the stream URL private. Use **Stop** to end capture and close its LAN listener.
+
+The local MPEG-TS relay uses an ephemeral HTTP port, a random URL token and a private adapter binding; FFmpeg or VLC supplies MPEG-TS through a loopback UDP port. The relay supports at most four clients and bounds per-client buffering. There is no HLS segment delay; encoding, network and receiver buffering still add latency. Measured end-to-end delay depends on hardware and network and has not been validated on the V_BOX14. Minimized windows, protected video and some GPU-rendered surfaces may capture black; no DRM or capture restrictions are removed.
+
+For an already playing browser tab or VLC playlist, native Google Cast (Chrome menu) or VLC **Playback → Renderer** is also available on compatible receivers. These modes are configured in the native application, not automatically controlled by AIO. The VLC playlist streaming mode controls the separate VLC instance it starts, not an already running player's playlist.
+
+FFmpeg upstream build: [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds). If the pinned archive becomes unavailable, select a trusted locally installed Windows FFmpeg instead. VLC remains an external application.
+
 ## Profiles and limitations
 
 - 4K and 60 fps are targets, not guaranteed rates. Actual speed and codec support depend on hardware, network and encoder. Default codec is H.264. Select H.265/AV1 only if the Android encoder supports it.
@@ -99,6 +116,8 @@ Open **PC → TV** (also reachable from Mirror). This is separate from scrcpy's 
     aio_apps.py      Package parsing, activity validation, split APK backup
     aio_apps_ui.py   Installed Apps tab
     aio_pc_display.py  Miracast and Sunshine/Moonlight controls
+    aio_stream.py    FFmpeg/VLC command construction, verified optional runtime, LAN MPEG-TS relay
+    aio_stream_ui.py  Source selection, streaming lifecycle and Android VLC receiver
     setup_tools.py   Version-pinned upstream runtime installer
     tests/           Unit tests for command construction and validation
     .github/workflows/windows-aio.yml

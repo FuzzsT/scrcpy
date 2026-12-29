@@ -18,6 +18,7 @@ from aio_discovery_ui import DiscoveryDialog
 from aio_video_ui import VideoDialog
 from aio_apps_ui import AppsPanel
 from aio_pc_display import PcDisplayPanel
+from aio_stream_ui import StreamDialog
 
 ROOT = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 DATA = Path(os.getenv("LOCALAPPDATA", str(ROOT))) / "ScrcpyAIO"
@@ -55,6 +56,7 @@ class App:
         self.network_busy = False
         self.discovery = None
         self.video_dialog = None
+        self.stream_dialog = None
         self.refreshing = False
         self.devices = {}
         self.profile = tk.StringVar(value="Balanced")
@@ -350,6 +352,12 @@ class App:
             return
         self.video_dialog = VideoDialog(self)
 
+    def open_stream_dialog(self):
+        if self.stream_dialog is None:
+            self.stream_dialog = StreamDialog(self, ROOT, DATA, unique_file)
+        else:
+            self.stream_dialog.show()
+
     def recover_video(self, profile):
         if not self.ready():
             return
@@ -539,6 +547,11 @@ class App:
         if not self.ready():
             return
         for d in self.selected():
+            for label, prop in (("Android SDK API", "ro.build.version.sdk"),
+                                ("Android release", "ro.build.version.release"),
+                                ("Device model", "ro.product.model")):
+                self.submit(f"{d} {label}", lambda d=d, prop=prop:
+                            self.run(self.adb, ["-s", d, "shell", "getprop", prop]))
             for flag in ("--list-displays", "--list-encoders"):
                 self.submit(f"{d} {flag}", lambda d=d, flag=flag:
                             self.run(self.scrcpy, ["-s", d, flag], timeout=30, include_stderr=True))
@@ -561,6 +574,7 @@ class App:
         self.submit("ADB version", lambda: self.run(self.adb, ["--version"]))
         self.submit("Scrcpy version", lambda: self.run(self.scrcpy, ["--version"]))
         self.adb_action("Android version", ["shell", "getprop", "ro.build.version.release"])
+        self.adb_action("Android SDK API", ["shell", "getprop", "ro.build.version.sdk"])
         self.adb_action("Display", ["shell", "wm", "size"])
 
     def launch_app(self):
@@ -648,6 +662,9 @@ class App:
             messagebox.showwarning("Network busy", "Wait for the network operation to finish.")
             return
         if (self.sessions or self.relay) and not messagebox.askyesno("Exit", "Running sessions and relay will remain open. Close active recordings normally and stop VPN clients before quitting. Exit anyway?"):
+            return
+        if self.stream_dialog is not None and not self.stream_dialog.close_for_app():
+            self.log("Wait for the PC streaming operation to finish, or stop the stream.")
             return
         if self.discovery is not None:
             self.discovery.close()

@@ -27,6 +27,8 @@ class PcDisplayPanel:
     def __init__(self, app, frame):
         self.app = app
         ttk.Label(frame, text='PC → Android / second screen', font=('Segoe UI', 13, 'bold')).pack(anchor='w')
+        ttk.Button(frame, text='Stream screen / Chrome / VLC playlist',
+                   command=app.open_stream_dialog).pack(fill='x', pady=(5, 0))
         miracast = ttk.LabelFrame(frame, text='Windows wireless display (Miracast)', padding=7)
         miracast.pack(fill='x', pady=(8, 4))
         ttk.Label(miracast, text='Enable a compatible Miracast receiver on your TV or phone. Connect in Windows, then choose Extend.', wraplength=355).pack(anchor='w')
