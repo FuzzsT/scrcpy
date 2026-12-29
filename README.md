@@ -1,5 +1,72 @@
 # Scrcpy AIO — Android Control Center
 
-Windows desktop controller for authorized Android devices using upstream scrcpy and ADB.
+Windows desktop GUI for authorized Android phones, tablets and Android TV devices. Independent controller using the official upstream scrcpy, ADB and Gnirehtet runtimes — not a fork of the scrcpy engine.
 
-Project setup in progress. This repository is an independent integration, not the upstream scrcpy source tree.
+## Quick start
+
+1. Open [GitHub Actions](https://github.com/FuzzsT/scrcpy/actions) and select a successful **Windows AIO** run.
+2. Download the **Scrcpy-AIO-Windows-x64** artifact, extract the full archive (including its tools and _internal folders), and run Scrcpy-AIO.exe.
+3. Enable USB debugging on devices you own/administer and approve the Android authorization prompt. For Wi-Fi, enable Wireless debugging and enter its pairing address/code, then connect to its connection address.
+4. Select one or more online devices and choose an operation.
+
+### Run from source
+
+Requires Python 3.12 and Windows. From this repository:
+
+    py -3.12 setup_tools.py
+    py -3.12 aio.py
+
+The setup script downloads official pinned Windows releases and verifies SHA-256 before extraction. It refuses to overwrite an existing runtime directory. Use an empty destination or move the old tools folder aside before reinstalling.
+
+For source tests: 
+
+    py -3.12 -m unittest discover -s tests -v
+
+## Features
+
+| Feature | Implementation |
+|---|---|
+| Android mirroring / control | Native scrcpy 5.2 |
+| USB / Wi-Fi | ADB device discovery, user-entered pairing and connection endpoints |
+| Multiple devices | Multi-selection, independent processes, eight concurrent sessions max |
+| Video profiles | Balanced, Low latency, High quality, Device farm, 4K (hardware dependent) |
+| Audio | Native scrcpy audio, audio-only mode, optional disable |
+| Physical keyboard/mouse | UHID, control-only mode and USB OTG |
+| Capture | MP4 recording and PNG screenshots |
+| ADB tools | Shell, logcat, diagnostics, APK installation |
+| PC → Android Internet | Gnirehtet Rust 2.5.1, one relay, explicit USB device selection |
+| VPN / KeyMapper | Open Android VPN settings; enter an installed application's package name to launch it |
+
+Select multiple authorized devices using Ctrl or Shift. No automatic discovery or login to unauthorized devices. Pairing codes are not written to logs. No root required for normal mirroring; device restrictions and host USB/driver compatibility still apply.
+
+## Profiles and limitations
+
+- 4K and 60 fps are targets, not guaranteed rates. Actual speed and codec support depend on hardware, network and encoder. Default codec is H.264. Select H.265/AV1 only if the Android encoder supports it.
+- Native audio supports Android 11 and newer (Android 11 requires an unlocked display at session start); apps or OS policy may restrict capture. Protected content is not bypassed.
+- OTG works over USB only and has no display/audio. Windows USB drivers may require additional setup; see upstream OTG documentation.
+- A low-bandwidth profile reduces resolution, frame rate and bitrate. Eight simultaneous sessions is a deliberately conservative local cap; there is no validated 500-device capacity or commercial device-farm implementation.
+- Gnirehtet forwards IPv4 traffic over USB and requires explicit Android VPN authorization. It is not actively maintained; compatibility is not guaranteed. Stop clients before stopping the relay. Existing VPNs may conflict.
+- Close a recording's scrcpy window normally so the MP4 container is finalized. The AIO does not forcibly terminate an active recording. Closing AIO can leave running processes open if explicitly confirmed.
+- Files and session logs are stored locally under %LOCALAPPDATA%\ScrcpyAIO. Code does not upload data to a service.
+- SOCKS5 configuration, custom key maps, game-specific automation, STF web farm, legacy sndcpy, and PC-to-Android-TV streaming (ATVM) are not bundled implementations. The generic installed-app launcher can open a user-installed SOCKS client or key mapper. They must be configured on Android. No game-specific anti-cheat bypass or multi-account automation.
+
+## Architecture
+
+    aio.py           Tkinter UI, async ADB operations, session manager, network controller
+    aio_core.py      Argument profiles, validated endpoints and serials, device parsing
+    setup_tools.py   Version-pinned upstream runtime installer
+    tests/           Unit tests for command construction and validation
+    .github/workflows/windows-aio.yml
+                    CI unit tests, Windows executable & Actions artifact
+
+Distribution is through workflow artifacts, not public GitHub Releases. The project does not build the upstream Android server itself; it uses Genymobile's matching client/server release package.
+
+## Upstream
+
+- [scrcpy 5.2](https://github.com/Genymobile/scrcpy/releases/tag/v5.2)
+- [scrcpy user documentation](https://github.com/Genymobile/scrcpy/tree/v5.2/doc)
+- [Gnirehtet 2.5.1](https://github.com/Genymobile/gnirehtet/releases/tag/v2.5.1)
+- [Android platform tools](https://developer.android.com/tools/adb)
+- [Third-party notices](THIRD_PARTY.md)
+
+Hardware functionality needs validation on real Android devices; CI checks the pure Python core and the packaged Windows runtimes only.
