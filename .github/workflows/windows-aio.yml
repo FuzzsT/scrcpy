@@ -40,13 +40,14 @@ jobs:
           & "$base/tools/scrcpy/adb.exe" version
           if ($LASTEXITCODE -ne 0) { throw "ADB version check failed" }
           Copy-Item README.md,THIRD_PARTY.md,START.cmd -Destination $base
-          Get-ChildItem "$base" -Recurse -File | Get-FileHash -Algorithm SHA256 |
-            Select-Object Hash, @{n='Path';e={[IO.Path]::GetRelativePath((Resolve-Path $base).Path,$_.Path)}} |
-            Export-Csv "$base/SHA256.csv" -NoTypeInformation
+          $rootPath = (Resolve-Path $base).Path
+          $hashes = @(Get-ChildItem "$base" -Recurse -File -Force | Where-Object Name -ne "SHA256.csv" | Get-FileHash -Algorithm SHA256 | Select-Object Hash, @{n='Path';e={[IO.Path]::GetRelativePath($rootPath,$_.Path)}})
+          $hashes | Export-Csv "$base/SHA256.csv" -NoTypeInformation
       - name: Upload Windows AIO
         uses: actions/upload-artifact@v4
         with:
           name: Scrcpy-AIO-Windows-x64
           path: dist/Scrcpy-AIO/
           if-no-files-found: error
+          include-hidden-files: true
           retention-days: 30
