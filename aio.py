@@ -14,6 +14,7 @@ from tkinter import ttk, messagebox, filedialog, simpledialog
 
 from aio_core import (PROFILES, MAX_SESSIONS, parse_devices, endpoint, serial,
                       package, mirror_args, safe_filename)
+from aio_discovery_ui import DiscoveryDialog
 
 ROOT = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 DATA = Path(os.getenv("LOCALAPPDATA", str(ROOT))) / "ScrcpyAIO"
@@ -47,6 +48,7 @@ class App:
         self.sessions = {}
         self.relay = None
         self.network_busy = False
+        self.discovery = None
         self.refreshing = False
         self.devices = {}
         self.profile = tk.StringVar(value="Balanced")
@@ -121,6 +123,7 @@ class App:
         ttk.Label(mirror, text=f"Up to {MAX_SESSIONS} managed sessions. Select multiple rows.",
                   wraplength=330).pack(anchor="w", pady=8)
         self.buttons(network, [
+            ("Discover LAN devices / TCP 5555", self.discover_network),
             ("Connect to paired device", self.connect),
             ("Pair wireless debugging", self.pair),
             ("Disconnect selected TCP devices", self.disconnect),
@@ -324,6 +327,19 @@ class App:
         value = simpledialog.askstring("ADB connect", "Device host:connection port", parent=self.root)
         if not value:
             return
+        self.connect_target(value)
+
+    def discover_network(self):
+        if not self.ready():
+            return
+        if self.discovery is not None and self.discovery.alive():
+            self.discovery.win.lift()
+            return
+        self.discovery = DiscoveryDialog(self)
+
+    def connect_target(self, value):
+        if not self.ready():
+            return
         try:
             target = endpoint(value)
             self.submit("Connect", lambda: self.run(self.adb, ["connect", target]),
@@ -337,11 +353,20 @@ class App:
         value = simpledialog.askstring("Wireless debugging", "Pairing host:port shown on Android", parent=self.root)
         if not value:
             return
-        code = simpledialog.askstring("Pairing code", "Six-digit pairing code", show="*", parent=self.root)
-        if code is None:
+        self.pair_target(value)
+
+    def pair_target(self, value, *, parent=None):
+        if not self.ready():
             return
         try:
             target = endpoint(value)
+        except ValueError as exc:
+            self.log(exc)
+            return
+        code = simpledialog.askstring("Pairing code", "Six-digit pairing code", show="*", parent=parent or self.root)
+        if code is None:
+            return
+        try:
             if len(code) != 6 or not code.isascii() or not code.isdigit():
                 raise ValueError("Expected six digits")
             def task():
@@ -495,6 +520,8 @@ class App:
             return
         if (self.sessions or self.relay) and not messagebox.askyesno("Exit", "Running sessions and relay will remain open. Close active recordings normally and stop VPN clients before quitting. Exit anyway?"):
             return
+        if self.discovery is not None:
+            self.discovery.close()
         self.pool.shutdown(wait=False, cancel_futures=True)
         self.root.destroy()
 
@@ -503,3 +530,4 @@ if __name__ == "__main__":
     root = tk.Tk()
     App(root)
     root.mainloop()
+

@@ -6,7 +6,7 @@ Windows desktop GUI for authorized Android phones, tablets and Android TV device
 
 1. Open [GitHub Actions](https://github.com/FuzzsT/scrcpy/actions) and select a successful **Windows AIO** run.
 2. Download the **Scrcpy-AIO-Windows-x64** artifact, extract the full archive (including its tools and _internal folders), and run Scrcpy-AIO.exe.
-3. Enable USB debugging on devices you own/administer and approve the Android authorization prompt. For Wi-Fi, enable Wireless debugging and enter its pairing address/code, then connect to its connection address.
+3. Enable USB debugging on devices you own/administer and approve the Android authorization prompt. For Wi-Fi, enable Wireless debugging and open **Network → Discover LAN devices / TCP 5555**, or enter the pairing and connection addresses manually.
 4. Select one or more online devices and choose an operation.
 
 ### Run from source
@@ -27,7 +27,7 @@ For source tests:
 | Feature | Implementation |
 |---|---|
 | Android mirroring / control | Native scrcpy 5.2 |
-| USB / Wi-Fi | ADB device discovery, user-entered pairing and connection endpoints |
+| USB / Wi-Fi | ADB device discovery, local adapter scan for TCP 5555, mDNS wireless debugging, manual pairing and connection |
 | Multiple devices | Multi-selection, independent processes, eight concurrent sessions max |
 | Video profiles | Balanced, Low latency, High quality, Device farm, 4K (hardware dependent) |
 | Audio | Native scrcpy audio, audio-only mode, optional disable |
@@ -37,7 +37,17 @@ For source tests:
 | PC → Android Internet | Gnirehtet Rust 2.5.1, one relay, explicit USB device selection |
 | VPN / KeyMapper | Open Android VPN settings; enter an installed application's package name to launch it |
 
-Select multiple authorized devices using Ctrl or Shift. No automatic discovery or login to unauthorized devices. Pairing codes are not written to logs. No root required for normal mirroring; device restrictions and host USB/driver compatibility still apply.
+Select multiple authorized devices using Ctrl or Shift. LAN discovery is user-initiated and does not automatically connect to devices. Pairing codes are not written to logs. No root required for normal mirroring; device restrictions and host USB/driver compatibility still apply.
+
+## LAN discovery
+
+1. Select **Network → Discover LAN devices / TCP 5555**.
+2. Select your connected private IPv4 adapter (Ethernet or Wi-Fi). Choose **Scan LAN: TCP 5555 + mDNS** or **mDNS only**.
+3. For an ADB connection service, select the result and press **Connect selected**. An open TCP 5555 result is only a candidate, not an ADB protocol identification; confirm that it is your own authorized Android device first.
+4. For Android Wireless Debugging, open **Pair device with pairing code** on Android and scan mDNS. Select the pairing service, enter the six-digit code, then scan again and connect to the separate connection service.
+5. If nothing is found, make sure devices share a local network and that Android Wireless Debugging or the authorized legacy ADB TCP mode is enabled. Access-point isolation, firewalls, and disabled mDNS can prevent discovery.
+
+The TCP scan is restricted to RFC1918 addresses on the selected connected local adapter (one /24 or smaller), uses at most 32 concurrent short TCP connections, skips local PC addresses and is cancellable. It does not send ADB commands or try passwords. No external networks are scanned. mDNS discovery supports private IPv4 and unscoped ULA IPv6 endpoints; IPv6 link-local addresses with interface zones are not currently supported.
 
 ## Profiles and limitations
 
@@ -54,6 +64,8 @@ Select multiple authorized devices using Ctrl or Shift. No automatic discovery o
 
     aio.py           Tkinter UI, async ADB operations, session manager, network controller
     aio_core.py      Argument profiles, validated endpoints and serials, device parsing
+    aio_discovery.py  Local adapter detection, bounded TCP 5555 probe, mDNS parsing
+    aio_discovery_ui.py  Interactive LAN discovery window
     setup_tools.py   Version-pinned upstream runtime installer
     tests/           Unit tests for command construction and validation
     .github/workflows/windows-aio.yml
@@ -70,3 +82,4 @@ Distribution is through workflow artifacts, not public GitHub Releases. The proj
 - [Third-party notices](THIRD_PARTY.md)
 
 Hardware functionality needs validation on real Android devices; CI checks the pure Python core and the packaged Windows runtimes only.
+
